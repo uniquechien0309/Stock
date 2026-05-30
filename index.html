@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>專業版庫存管理系統 (雲端同步)</title>
+    <!-- 引入 Tailwind CSS (美化介面) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Lucide 圖示庫 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        [data-lucide] { display: inline-block; vertical-align: middle; }
+        .sticky-form { position: sticky; top: 1.5rem; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    </style>
+</head>
+<body class="min-h-screen bg-gray-100 font-sans text-gray-800">
+
+    <!-- 頂部導覽 (精簡專業風) -->
+    <nav class="bg-white shadow-sm border-b border-gray-200 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="p-2.5 bg-blue-800 rounded-lg text-white shadow-sm">
+                    <i data-lucide="package" class="w-7 h-7"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-900 tracking-tight">庫存管理系統</h1>
+                    <div class="flex items-center gap-2 mt-1">
+                        <span id="syncDot" class="w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse"></span>
+                        <p id="syncText" class="text-sm text-gray-500 font-medium tracking-wide">準備連線...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="flex gap-3">
+                <button id="exportBtn" class="flex items-center gap-2 px-5 py-2.5 text-lg font-bold text-gray-700 bg-white border-2 border-gray-200 rounded-xl hover:bg-gray-50 hover:border-gray-300 transition-all">
+                    <i data-lucide="download" class="w-5 h-5"></i> 導出 Excel
+                </button>
+                <button id="clearAllBtn" class="flex items-center gap-2 px-5 py-2.5 text-lg font-bold text-red-600 bg-white border-2 border-red-100 rounded-xl hover:bg-red-50 hover:border-red-200 transition-all">
+                    <i data-lucide="trash-2" class="w-5 h-5"></i> 重置雲端資料
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-6 py-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            
+            <!-- 左側：新增紀錄區 -->
+            <div class="lg:col-span-4">
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 sticky-form">
+                    <h2 class="text-xl font-bold mb-6 flex items-center gap-2 text-gray-800 border-b border-gray-100 pb-4">
+                        <i data-lucide="edit" class="w-6 h-6 text-blue-700"></i>
+                        新增交易紀錄
+                    </h2>
+                    
+                    <div class="space-y-6">
+                        <div class="bg-gray-100 p-1.5 rounded-xl flex gap-1 border border-gray-200">
+                            <button id="typeInBtn" class="flex-1 py-3 px-4 text-lg font-bold rounded-lg bg-white shadow-sm border border-gray-200 text-green-700 transition-all">
+                                ＋ 進貨
+                            </button>
+                            <button id="typeOutBtn" class="flex-1 py-3 px-4 text-lg font-bold rounded-lg text-gray-500 hover:bg-gray-200 transition-all">
+                                － 出貨
+                            </button>
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="text-base font-bold text-gray-600">日期</label>
+                            <input type="date" id="inputDate" class="w-full rounded-xl border-2 border-gray-200 bg-gray-50 px-5 py-4 text-lg font-medium focus:bg-white focus:ring-0 focus:border-blue-600 outline-none transition-all">
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="text-base font-bold text-gray-600">品項名稱</label>
+                            <input type="text" id="itemName" list="existing-items" placeholder="點擊輸入或選擇..." class="w-full rounded-xl border-2 border-gray-200 bg-gray-50 px-5 py-4 text-lg font-medium focus:bg-white focus:ring-0 focus:border-blue-600 outline-none transition-all">
+                            <datalist id="existing-items"></datalist>
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="text-base font-bold text-gray-600">數量</label>
+                            <input type="number" id="quantity" min="1" placeholder="輸入數量 (數字)" class="w-full rounded-xl border-2 border-gray-200 bg-gray-50 px-5 py-4 text-xl font-bold font-mono focus:bg-white focus:ring-0 focus:border-blue-600 outline-none transition-all">
+                        </div>
+
+                        <div id="errorMsg" class="hidden flex items-center gap-2 text-red-600 bg-red-50 p-4 rounded-xl border border-red-100 text-base font-bold">
+                            <i data-lucide="alert-triangle" class="w-6 h-6 shrink-0"></i>
+                            <span id="errorText"></span>
+                        </div>
+
+                        <button id="saveBtn" class="w-full bg-blue-700 text-white font-bold py-4 rounded-xl hover:bg-blue-800 active:scale-[0.98] transition-all text-xl shadow-md flex justify-center items-center gap-2 disabled:bg-gray-400">
+                            <i data-lucide="cloud-upload" class="w-6 h-6"></i> 同步至試算表
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側：庫存與歷史 -->
+            <div class="lg:col-span-8 space-y-8">
+                <!-- 庫存結算 -->
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                    <div class="p-6 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
+                        <h2 class="text-xl font-bold flex items-center gap-2 text-gray-800">
+                            <i data-lucide="layers" class="w-6 h-6 text-gray-600"></i>
+                            當前庫存總覽
+                        </h2>
+                        <span id="itemCount" class="text-base font-bold text-gray-500 bg-white px-4 py-1.5 rounded-lg border border-gray-200 shadow-sm">資料讀取中...</span>
+                    </div>
+                    <div class="overflow-x-auto no-scrollbar">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-white border-b-2 border-gray-200 text-gray-500 text-sm uppercase tracking-wider font-bold">
+                                    <th class="px-8 py-5">品項名稱</th>
+                                    <th class="px-8 py-5 text-right w-32">總進貨</th>
+                                    <th class="px-8 py-5 text-right w-32">總出貨</th>
+                                    <th class="px-8 py-5 text-right w-40">現有庫存</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inventoryBody" class="text-lg divide-y divide-gray-100 bg-white"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 歷史紀錄 -->
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                    <div class="p-6 border-b border-gray-200 bg-gray-50">
+                        <h2 class="text-xl font-bold flex items-center gap-2 text-gray-800">
+                            <i data-lucide="list-ordered" class="w-6 h-6 text-gray-600"></i>
+                            試算表交易明細
+                        </h2>
+                    </div>
+                    <div class="overflow-x-auto no-scrollbar">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-white border-b-2 border-gray-200 text-gray-500 text-sm uppercase tracking-wider font-bold">
+                                    <th class="px-8 py-5 w-40">日期</th>
+                                    <th class="px-8 py-5 w-28">類型</th>
+                                    <th class="px-8 py-5">品項名稱</th>
+                                    <th class="px-8 py-5 text-right w-32">數量</th>
+                                    <th class="px-8 py-5 text-center w-24">刪除</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyBody" class="text-base divide-y divide-gray-100 bg-white"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal 彈窗區 -->
+    <div id="modalOverlay" class="hidden fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 transition-opacity">
+        <div id="deleteModal" class="hidden bg-white rounded-2xl shadow-xl p-8 max-w-sm w-full border border-gray-200 text-center">
+            <div class="w-20 h-20 bg-red-50 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                <i data-lucide="trash-2" class="w-10 h-10"></i>
+            </div>
+            <h3 class="text-2xl font-bold mb-3 text-gray-900">確認刪除紀錄？</h3>
+            <p class="text-gray-500 mb-8 text-lg font-medium">刪除後將同步更新試算表並重新結算。</p>
+            <div class="flex gap-4">
+                <button onclick="closeModal()" class="flex-1 py-4 text-lg font-bold text-gray-600 bg-gray-100 rounded-xl hover:bg-gray-200 transition-all">取消</button>
+                <button id="confirmDeleteBtn" class="flex-1 py-4 text-lg font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-all">確認刪除</button>
+            </div>
+        </div>
+
+        <div id="clearModal" class="hidden bg-white rounded-2xl shadow-xl p-8 max-w-sm w-full border border-gray-200 text-center">
+            <div class="w-20 h-20 bg-red-50 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                <i data-lucide="alert-octagon" class="w-10 h-10"></i>
+            </div>
+            <h3 class="text-2xl font-bold mb-3 text-red-600">清除雲端資料？</h3>
+            <p class="text-gray-500 mb-8 text-lg font-medium">這會清空試算表上的所有庫存紀錄，無法還原。</p>
+            <div class="flex gap-4">
+                <button onclick="closeModal()" class="flex-1 py-4 text-lg font-bold text-gray-600 bg-gray-100 rounded-xl hover:bg-gray-200 transition-all">取消</button>
+                <button id="confirmClearBtn" class="flex-1 py-4 text-lg font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-all">確認清空</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 綁定 API
+        const API_URL = 'https://script.google.com/macros/s/AKfycby0VuxSEHvzqgwrdHB71e7zO5slxE7egLRcF-96svykMOJ_0eTzNRtJIF8q6eRRnpyc/exec'; 
+        
+        let transactions = [];
+        let currentType = 'in';
+        let deleteId = null;
+
+        const typeInBtn = document.getElementById('typeInBtn');
+        const typeOutBtn = document.getElementById('typeOutBtn');
+        const inputDate = document.getElementById('inputDate');
+        const itemNameInput = document.getElementById('itemName');
+        const quantityInput = document.getElementById('quantity');
+        const saveBtn = document.getElementById('saveBtn');
+        const errorMsg = document.getElementById('errorMsg');
+        const errorText = document.getElementById('errorText');
+        const syncText = document.getElementById('syncText');
+        const syncDot = document.getElementById('syncDot');
+        
+        inputDate.value = new Date().toISOString().split('T')[0];
+
+        // 新增：處理日期格式，過濾掉不需要的時間字串 (例如 T16:00:00.000Z)
+        function formatDate(dateStr) {
+            if (!dateStr) return '';
+            if (dateStr.includes('T')) {
+                const d = new Date(dateStr);
+                const yyyy = d.getFullYear();
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                const dd = String(d.getDate()).padStart(2, '0');
+                return `${yyyy}-${mm}-${dd}`;
+            }
+            return dateStr;
+        }
+
+        // 載入與除錯機制
+        async function loadData() {
+            try {
+                syncText.innerText = "正在連線...";
+                syncDot.className = "w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse";
+                
+                const response = await fetch(API_URL + "?t=" + new Date().getTime());
+                const rawText = await response.text(); // 先取得純文字以利除錯
+                
+                try {
+                    const data = JSON.parse(rawText);
+                    transactions = Array.isArray(data) ? data : [];
+                    render();
+                    syncText.innerText = "雲端同步已完成";
+                    syncDot.className = "w-2.5 h-2.5 rounded-full bg-green-500";
+                } catch (parseErr) {
+                    // JSON 解析失敗，代表後端回傳了錯誤的 HTML
+                    console.error("後端回傳錯誤內容:", rawText);
+                    syncDot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+                    if(rawText.includes("Script function not found")) {
+                        syncText.innerText = "連線失敗：Google Apps Script 忘記存檔";
+                        alert("請回到 Google Apps Script，按下存檔(Ctrl+S)，然後重新部署一個「新版本」。");
+                    } else if (rawText.includes("Sign in")) {
+                        syncText.innerText = "連線失敗：權限錯誤";
+                        alert("請重新部署，並確保「誰可以存取」設定為「所有人 (Anyone)」。");
+                    } else {
+                        syncText.innerText = "連線失敗：未知的伺服器錯誤";
+                    }
+                    document.getElementById('itemCount').innerText = "載入失敗";
+                    render(true);
+                }
+            } catch (error) {
+                console.error("網路請求失敗:", error);
+                syncText.innerText = "連線失敗：無法訪問伺服器";
+                syncDot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+                document.getElementById('itemCount').innerText = "載入失敗";
+                render(true);
+            }
+        }
+
+        // 寫入 Google Sheets
+        async function syncToCloud(action, payload = {}) {
+            syncText.innerText = "資料上傳中...";
+            syncDot.className = "w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse";
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ action, payload })
+                });
+                const result = await response.json();
+                if(result.success) {
+                    syncText.innerText = "雲端同步已完成";
+                    syncDot.className = "w-2.5 h-2.5 rounded-full bg-green-500";
+                } else {
+                    throw new Error("伺服器處理失敗");
+                }
+            } catch (error) {
+                syncText.innerText = "上傳失敗，請重整網頁";
+                syncDot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+            }
+        }
+
+        typeInBtn.onclick = () => {
+            currentType = 'in';
+            typeInBtn.className = "flex-1 py-3 px-4 text-lg font-bold rounded-lg bg-white shadow-sm border border-gray-200 text-green-700 transition-all";
+            typeOutBtn.className = "flex-1 py-3 px-4 text-lg font-bold rounded-lg text-gray-500 hover:bg-gray-200 transition-all border border-transparent";
+        };
+        typeOutBtn.onclick = () => {
+            currentType = 'out';
+            typeOutBtn.className = "flex-1 py-3 px-4 text-lg font-bold rounded-lg bg-white shadow-sm border border-gray-200 text-red-700 transition-all";
+            typeInBtn.className = "flex-1 py-3 px-4 text-lg font-bold rounded-lg text-gray-500 hover:bg-gray-200 transition-all border border-transparent";
+        };
+
+        function getStock() {
+            const stock = {};
+            transactions.forEach(tx => {
+                if (!stock[tx.itemName]) stock[tx.itemName] = { in: 0, out: 0, total: 0 };
+                if (tx.type === 'in') {
+                    stock[tx.itemName].in += Number(tx.quantity);
+                    stock[tx.itemName].total += Number(tx.quantity);
+                } else {
+                    stock[tx.itemName].out += Number(tx.quantity);
+                    stock[tx.itemName].total -= Number(tx.quantity);
+                }
+            });
+            return stock;
+        }
+
+        function render(isEmpty = false) {
+            const stock = getStock();
+            const invBody = document.getElementById('inventoryBody');
+            const histBody = document.getElementById('historyBody');
+            const items = Object.keys(stock).sort();
+            
+            if (!isEmpty) document.getElementById('itemCount').innerText = `${items.length} 項物品`;
+            
+            invBody.innerHTML = '';
+            if (items.length === 0) {
+                invBody.innerHTML = `<tr><td colspan="4" class="p-12 text-center text-gray-400 text-xl font-medium">目前試算表中無資料</td></tr>`;
+            } else {
+                items.forEach(name => {
+                    const data = stock[name];
+                    let badge = '';
+                    if (data.total > 10) badge = 'bg-blue-50 text-blue-800 border-blue-200';
+                    else if (data.total > 0) badge = 'bg-yellow-50 text-yellow-800 border-yellow-300';
+                    else badge = 'bg-red-50 text-red-800 border-red-300';
+
+                    invBody.innerHTML += `
+                        <tr class="hover:bg-gray-50 transition-colors">
+                            <td class="px-8 py-6 font-bold text-gray-800">${name}</td>
+                            <td class="px-8 py-6 text-right text-gray-500 font-mono text-xl">${data.in}</td>
+                            <td class="px-8 py-6 text-right text-gray-500 font-mono text-xl">${data.out}</td>
+                            <td class="px-8 py-6 text-right">
+                                <span class="px-4 py-2 rounded-xl font-bold border-2 text-xl ${badge}">${data.total}</span>
+                            </td>
+                        </tr>`;
+                });
+            }
+
+            document.getElementById('existing-items').innerHTML = items.map(n => `<option value="${n}">`).join('');
+
+            histBody.innerHTML = '';
+            const sorted = [...transactions].sort((a,b) => new Date(b.date) - new Date(a.date) || b.id - a.id);
+            if (sorted.length === 0) {
+                histBody.innerHTML = `<tr><td colspan="5" class="p-12 text-center text-gray-400 text-xl font-medium">目前查無紀錄</td></tr>`;
+            } else {
+                sorted.forEach(tx => {
+                    const typeLabel = tx.type === 'in' 
+                        ? `<span class="px-3 py-1.5 rounded-lg font-bold bg-green-100 text-green-800 text-sm">進貨</span>` 
+                        : `<span class="px-3 py-1.5 rounded-lg font-bold bg-red-100 text-red-800 text-sm">出貨</span>`;
+                    
+                    histBody.innerHTML += `
+                        <tr class="hover:bg-gray-50 transition-colors">
+                            <td class="px-8 py-5 text-gray-600 font-medium text-lg">${formatDate(tx.date)}</td>
+                            <td class="px-8 py-5">${typeLabel}</td>
+                            <td class="px-8 py-5 font-bold text-gray-800 text-lg">${tx.itemName}</td>
+                            <td class="px-8 py-5 text-right font-mono text-xl font-bold ${tx.type === 'in' ? 'text-green-700' : 'text-red-700'}">${tx.type === 'in' ? '+' : '-'}${tx.quantity}</td>
+                            <td class="px-8 py-5 text-center">
+                                <button onclick="triggerDelete(${tx.id})" class="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all">
+                                    <i data-lucide="x" class="w-6 h-6"></i>
+                                </button>
+                            </td>
+                        </tr>`;
+                });
+            }
+            lucide.createIcons();
+        }
+
+        saveBtn.onclick = () => {
+            const name = itemNameInput.value.trim();
+            const qty = parseInt(quantityInput.value);
+            const date = inputDate.value;
+
+            if (!name) { showError("請填寫「品項名稱」"); return; }
+            if (isNaN(qty) || qty <= 0) { showError("請輸入正確的「數量」"); return; }
+            
+            errorMsg.classList.add('hidden');
+            saveBtn.disabled = true;
+            
+            const newTx = { id: Date.now(), date, type: currentType, itemName: name, quantity: qty };
+            
+            transactions.unshift(newTx); // 加到前面
+            itemNameInput.value = '';
+            quantityInput.value = '';
+            
+            const originalText = saveBtn.innerHTML;
+            saveBtn.innerHTML = `<i data-lucide="check-circle" class="w-6 h-6"></i> 同步中...`;
+            saveBtn.classList.replace('bg-blue-700', 'bg-green-600');
+            saveBtn.classList.replace('hover:bg-blue-800', 'hover:bg-green-700');
+            lucide.createIcons();
+            
+            setTimeout(() => {
+                saveBtn.innerHTML = originalText;
+                saveBtn.classList.replace('bg-green-600', 'bg-blue-700');
+                saveBtn.classList.replace('hover:bg-green-700', 'hover:bg-blue-800');
+                saveBtn.disabled = false;
+                lucide.createIcons();
+            }, 1500);
+
+            render();
+            itemNameInput.focus();
+            
+            syncToCloud('add', newTx);
+        };
+
+        function showError(msg) {
+            errorText.innerText = msg;
+            errorMsg.classList.remove('hidden');
+        }
+
+        window.closeModal = () => {
+            document.getElementById('modalOverlay').classList.add('hidden');
+            document.getElementById('deleteModal').classList.add('hidden');
+            document.getElementById('clearModal').classList.add('hidden');
+        };
+
+        window.triggerDelete = (id) => {
+            deleteId = id;
+            document.getElementById('modalOverlay').classList.remove('hidden');
+            document.getElementById('deleteModal').classList.remove('hidden');
+        };
+
+        document.getElementById('confirmDeleteBtn').onclick = () => {
+            transactions = transactions.filter(t => String(t.id) !== String(deleteId));
+            closeModal();
+            render();
+            syncToCloud('delete', { id: deleteId });
+        };
+
+        document.getElementById('clearAllBtn').onclick = () => {
+            document.getElementById('modalOverlay').classList.remove('hidden');
+            document.getElementById('clearModal').classList.remove('hidden');
+        };
+
+        document.getElementById('confirmClearBtn').onclick = () => {
+            transactions = [];
+            closeModal();
+            render(true);
+            document.getElementById('itemCount').innerText = "0 項物品";
+            syncToCloud('clear');
+        };
+
+        document.getElementById('exportBtn').onclick = () => {
+            if (transactions.length === 0) return alert("目前沒有資料可以導出！");
+            let csv = "\uFEFF日期,類型,品項名稱,數量\n";
+            transactions.forEach(t => csv += `${formatDate(t.date)},${t.type === 'in' ? '進貨' : '出貨'},${t.itemName},${t.quantity}\n`);
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `庫存系統備份_${new Date().toLocaleDateString('zh-TW').replace(/\//g, '')}.csv`;
+            a.click();
+        };
+
+        // 舊資料轉移功能
+        async function checkAndMigrateLocalData() {
+            const OLD_STORAGE_KEY = 'local_inventory_system_v1';
+            const oldDataStr = localStorage.getItem(OLD_STORAGE_KEY);
+            if (!oldDataStr) return;
+            
+            try {
+                const oldData = JSON.parse(oldDataStr);
+                if (!Array.isArray(oldData) || oldData.length === 0) {
+                    localStorage.removeItem(OLD_STORAGE_KEY);
+                    return;
+                }
+                
+                const confirmMigrate = confirm(`【發現單機版資料】\n系統偵測到您之前儲存了 ${oldData.length} 筆資料。\n請問是否要將這些資料「合併」到雲端試算表中？\n\n(轉移期間請勿關閉網頁)`);
+                
+                if (confirmMigrate) {
+                    saveBtn.disabled = true;
+                    let successCount = 0;
+                    
+                    for (let i = 0; i < oldData.length; i++) {
+                        syncText.innerText = `正在轉移舊資料 (${i + 1}/${oldData.length})...`;
+                        syncDot.className = "w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse";
+                        try {
+                            await fetch(API_URL, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                body: JSON.stringify({ action: 'add', payload: oldData[i] })
+                            });
+                            successCount++;
+                        } catch(err) {
+                            console.error("轉移失敗", err);
+                        }
+                    }
+                    
+                    localStorage.removeItem(OLD_STORAGE_KEY);
+                    alert(`✅ 成功轉移 ${successCount} 筆資料到試算表！`);
+                    
+                    await loadData();
+                    saveBtn.disabled = false;
+                } else {
+                    localStorage.setItem(OLD_STORAGE_KEY + '_backup', oldDataStr);
+                    localStorage.removeItem(OLD_STORAGE_KEY);
+                }
+            } catch (e) {
+                console.error("舊資料轉移失敗", e);
+            }
+        }
+
+        lucide.createIcons();
+        loadData().then(() => {
+            checkAndMigrateLocalData();
+        });
+    </script>
+</body>
+</html>
